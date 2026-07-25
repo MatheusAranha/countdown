@@ -2,6 +2,8 @@ class_name MatchAuthority
 extends Node
 
 signal round_started(round_index: int, countdown_value: int)
+signal play_resolved(player_index: int, card_value: int, was_valid: bool, lives_remaining: int)
+signal match_ended(victory: bool)
 
 var phase: MatchPhase.Value = MatchPhase.Value.LOBBY
 var round_index: int = 0
@@ -29,6 +31,35 @@ func start_match(player_count: int, rng_seed: int = -1) -> void:
 ## Returns a copy of the current hand for player_index. Callers must not mutate authority state through it.
 func get_hand(player_index: int) -> Array[int]:
 	return _hands[player_index].duplicate()
+
+## Resolves a play request for player_index's card_value against the current pile.
+## A valid play advances the pile; an invalid play burns only the submitted card and costs one life.
+## Emits play_resolved always, and match_ended(false) if the loss drops lives to zero.
+func request_play(player_index: int, card_value: int) -> void:
+	if phase != MatchPhase.Value.PLAYING:
+		push_warning("request_play rejected: not in PLAYING phase")
+		return
+	if player_index < 0 or player_index >= _hands.size():
+		push_warning("request_play rejected: invalid player_index %d" % player_index)
+		return
+	var hand: Array = _hands[player_index]
+	if not hand.has(card_value):
+		push_warning("request_play rejected: player %d does not hold card %d" % [player_index, card_value])
+		return
+
+	var is_valid := CardRules.is_valid_play(card_value, _hands)
+	hand.erase(card_value)
+
+	if is_valid:
+		_pile_top = card_value
+	else:
+		lives -= 1
+
+	play_resolved.emit(player_index, card_value, is_valid, lives)
+
+	if not is_valid and lives <= 0:
+		phase = MatchPhase.Value.DEFEAT
+		match_ended.emit(false)
 
 func _setup_round() -> void:
 	var deck := DeckService.build_full_deck()
