@@ -23,6 +23,7 @@
 - Use an injected/seeded shuffle for repeatable tests without weakening runtime randomness (CLAUDE.md testing guidance).
 - Spec: `docs/superpowers/specs/2026-07-24-phase1-core-local-rules-design.md` is the source of truth for this plan; if anything here conflicts with it, the spec wins.
 - This Godot 4.7 build does not support nested typed collections (`Array[Array[int]]` is a parse error: "Nested typed collections are not supported"). Every `hands`-shaped parameter/field in this plan is typed as plain `Array` (confirmed by the human partner after the conflict surfaced during Task 3's review) — do not attempt `Array[Array[int]]` or `Array[Array]` anywhere in this codebase.
+- This Godot 4.7 build cannot infer a `:=` variable's type from a call to a function with no declared return type (e.g. GUT's `autofree()`) — `SCRIPT ERROR: Cannot infer the type of "..." variable because the value doesn't have a set type.` Every `autofree(MatchAuthority.new())` assignment in this plan uses the explicit form `var match_authority: MatchAuthority = autofree(...)` instead of `:=` — keep using the explicit form in any new test code.
 
 ---
 
@@ -412,7 +413,7 @@ Create `tests/unit/test_match_authority.gd`:
 extends GutTest
 
 func test_start_match_deals_first_round_with_five_lives() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(4, 1)
 
 	assert_eq(match_authority.lives, 5)
@@ -422,7 +423,7 @@ func test_start_match_deals_first_round_with_five_lives() -> void:
 		assert_eq(match_authority.get_hand(player_index).size(), 1)
 
 func test_round_started_signal_reports_round_and_countdown() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	watch_signals(match_authority)
 
 	match_authority.start_match(2, 1)
@@ -519,7 +520,7 @@ Append to `tests/unit/test_match_authority.gd`:
 
 ```gdscript
 func test_valid_play_advances_pile_without_losing_a_life() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	var hand0 := match_authority.get_hand(0)
 	var hand1 := match_authority.get_hand(1)
@@ -532,7 +533,7 @@ func test_valid_play_advances_pile_without_losing_a_life() -> void:
 	assert_true(match_authority.get_hand(owner).is_empty())
 
 func test_invalid_play_burns_only_that_card_and_costs_one_life() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	var hand0 := match_authority.get_hand(0)
 	var hand1 := match_authority.get_hand(1)
@@ -546,7 +547,7 @@ func test_invalid_play_burns_only_that_card_and_costs_one_life() -> void:
 	assert_true(match_authority.get_hand(loser_index).is_empty())
 
 func test_request_play_rejected_when_player_does_not_own_the_card() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	var hand0_before := match_authority.get_hand(0)
 	var lives_before := match_authority.lives
@@ -570,7 +571,7 @@ func _play_round_flawlessly(match_authority: MatchAuthority, player_count: int) 
 	match_authority.advance_after_round_result()
 
 func test_defeat_ends_the_match_immediately_when_lives_reach_zero() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	for _round in range(4):
 		_play_round_flawlessly(match_authority, 2)
@@ -677,7 +678,7 @@ Append to `tests/unit/test_match_authority.gd`:
 
 ```gdscript
 func test_round_completes_when_all_hands_empty_even_with_burns() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	watch_signals(match_authority)
 	match_authority.start_match(2, 1)
 	var hand0 := match_authority.get_hand(0)
@@ -694,7 +695,7 @@ func test_round_completes_when_all_hands_empty_even_with_burns() -> void:
 	assert_eq(match_authority.phase, MatchPhase.Value.ROUND_RESULT)
 
 func test_advance_after_round_result_moves_to_next_round() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	_play_round_flawlessly(match_authority, 2)
 
@@ -704,7 +705,7 @@ func test_advance_after_round_result_moves_to_next_round() -> void:
 		assert_eq(match_authority.get_hand(player_index).size(), 2)
 
 func test_victory_fires_only_after_countdown_one_completes() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	watch_signals(match_authority)
 	match_authority.start_match(2, 1)
 
