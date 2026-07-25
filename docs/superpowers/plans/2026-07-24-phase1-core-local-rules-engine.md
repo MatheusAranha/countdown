@@ -22,6 +22,8 @@
 - Invariant #7: Countdown 0 (victory) appears only after Countdown 1 completes.
 - Use an injected/seeded shuffle for repeatable tests without weakening runtime randomness (CLAUDE.md testing guidance).
 - Spec: `docs/superpowers/specs/2026-07-24-phase1-core-local-rules-design.md` is the source of truth for this plan; if anything here conflicts with it, the spec wins.
+- This Godot 4.7 build does not support nested typed collections (`Array[Array[int]]` is a parse error: "Nested typed collections are not supported"). Every `hands`-shaped parameter/field in this plan is typed as plain `Array` (confirmed by the human partner after the conflict surfaced during Task 3's review) — do not attempt `Array[Array[int]]` or `Array[Array]` anywhere in this codebase.
+- This Godot 4.7 build cannot infer a `:=` variable's type from a call to a function with no declared return type (e.g. GUT's `autofree()`) — `SCRIPT ERROR: Cannot infer the type of "..." variable because the value doesn't have a set type.` Every `autofree(MatchAuthority.new())` assignment in this plan uses the explicit form `var match_authority: MatchAuthority = autofree(...)` instead of `:=` — keep using the explicit form in any new test code. The same inference failure happens when indexing an untyped `Array` (e.g. `_hands[player_index]`, since `_hands` is plain `Array` per the nested-typed-collections constraint above) — use an explicit type (`var hand: Array = _hands[player_index]`) instead of `:=` in that case too. `:=` remains fine when the source has a declared type: a typed array element (`Array[int]`), or a function with a declared return type (`CardRules.highest_remaining_card()`, `get_hand()`).
 
 ---
 
@@ -34,7 +36,7 @@
 
 **Interfaces:**
 - Consumes: nothing (first task).
-- Produces: a working `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit` command that every later task's tests run through.
+- Produces: a working `godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit` command that every later task's tests run through.
 
 - [ ] **Step 1: Find the latest Godot-4-compatible GUT release tag**
 
@@ -79,9 +81,9 @@ func test_gut_is_working() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
-Expected: output reports 1 test, 1 passing, 0 failing. If the `godot` command isn't found, locate the correct binary/alias for this machine (e.g. `godot4`) and use that for every test-run step in this plan. If `gut_cmdln.gd` reports unknown flags, run `godot --headless -s addons/gut/gut_cmdln.gd -gh` to see the flags this installed GUT version actually supports, and adjust the command accordingly for the rest of this plan.
+Expected: output reports 1 test, 1 passing, 0 failing. This machine's Godot binary is `godot-4` (a snap install of Godot 4.7 mono), already used in the command above — do not substitute plain `godot`, it is not on PATH here. Every headless command in this plan should be run from the project root (or pass `--path .` explicitly) since Godot cannot auto-detect the project otherwise. If `gut_cmdln.gd` reports unknown flags, run `godot-4 --headless -s addons/gut/gut_cmdln.gd -gh` to see the flags this installed GUT version actually supports, and adjust the command accordingly for the rest of this plan.
 
 - [ ] **Step 6: Commit**
 
@@ -123,13 +125,14 @@ enum Value {
 }
 ```
 
-- [ ] **Step 2: Verify the project still parses**
+- [ ] **Step 2: Verify the new file parses**
 
-Run:
+Run (do not pipe this through another command — you need its real exit code):
 ```bash
-godot --headless --check-only --quit
+godot-4 --headless --path . --check-only -s res://game/domain/match_phase.gd
+echo "exit=$?"
 ```
-Expected: exits 0 with no parse errors printed (this loads and validates every script in the project, including the one just added).
+Expected: `exit=0` and no `SCRIPT ERROR`/`Parse Error` lines. `--check-only` only validates the single script passed via `-s`, not the whole project — target the file each step actually adds.
 
 - [ ] **Step 3: Commit**
 
@@ -151,8 +154,8 @@ git commit -m "feat: add MatchPhase enum"
 - Produces:
   - `CardRules.cards_per_player(round_index: int) -> int`
   - `CardRules.countdown_value(round_index: int) -> int`
-  - `CardRules.highest_remaining_card(hands: Array[Array[int]]) -> int` (returns `-1` if every hand is empty)
-  - `CardRules.is_valid_play(card_value: int, hands: Array[Array[int]]) -> bool`
+  - `CardRules.highest_remaining_card(hands: Array) -> int` (returns `-1` if every hand is empty)
+  - `CardRules.is_valid_play(card_value: int, hands: Array) -> bool`
   - Used by `MatchAuthority` (Task 5/6) and `DeckService` tests (Task 4).
 
 - [ ] **Step 1: Write the failing tests**
@@ -173,23 +176,23 @@ func test_countdown_value_counts_down_from_ten() -> void:
 	assert_eq(CardRules.countdown_value(10), 1)
 
 func test_highest_remaining_card_scans_all_hands() -> void:
-	var hands: Array[Array[int]] = [[3, 7], [12, 1], [5]]
+	var hands: Array = [[3, 7], [12, 1], [5]]
 	assert_eq(CardRules.highest_remaining_card(hands), 12)
 
 func test_highest_remaining_card_with_empty_hands_returns_negative_one() -> void:
-	var hands: Array[Array[int]] = [[], []]
+	var hands: Array = [[], []]
 	assert_eq(CardRules.highest_remaining_card(hands), -1)
 
 func test_is_valid_play_true_for_highest_card() -> void:
-	var hands: Array[Array[int]] = [[3, 7], [12, 1], [5]]
+	var hands: Array = [[3, 7], [12, 1], [5]]
 	assert_true(CardRules.is_valid_play(12, hands))
 
 func test_is_valid_play_false_for_non_highest_card() -> void:
-	var hands: Array[Array[int]] = [[3, 7], [12, 1], [5]]
+	var hands: Array = [[3, 7], [12, 1], [5]]
 	assert_false(CardRules.is_valid_play(7, hands))
 
 func test_is_valid_play_true_when_multiple_hands_share_the_top_value() -> void:
-	var hands: Array[Array[int]] = [[12], [12]]
+	var hands: Array = [[12], [12]]
 	assert_true(CardRules.is_valid_play(12, hands))
 ```
 
@@ -197,7 +200,7 @@ func test_is_valid_play_true_when_multiple_hands_share_the_top_value() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `CardRules` is not a known identifier (the class doesn't exist yet).
 
@@ -215,7 +218,7 @@ static func cards_per_player(round_index: int) -> int:
 static func countdown_value(round_index: int) -> int:
 	return 11 - round_index
 
-static func highest_remaining_card(hands: Array[Array[int]]) -> int:
+static func highest_remaining_card(hands: Array) -> int:
 	var highest := -1
 	for hand in hands:
 		for card_value in hand:
@@ -223,7 +226,7 @@ static func highest_remaining_card(hands: Array[Array[int]]) -> int:
 				highest = card_value
 	return highest
 
-static func is_valid_play(card_value: int, hands: Array[Array[int]]) -> bool:
+static func is_valid_play(card_value: int, hands: Array) -> bool:
 	return card_value == highest_remaining_card(hands)
 ```
 
@@ -231,7 +234,7 @@ static func is_valid_play(card_value: int, hands: Array[Array[int]]) -> bool:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — all `test_card_rules.gd` tests green, smoke test still green.
 
@@ -255,7 +258,7 @@ git commit -m "feat: add CardRules round math and play validation"
 - Produces:
   - `DeckService.build_full_deck() -> Array[int]` (values 1-99, ascending, no gaps/dupes)
   - `DeckService.shuffle(deck: Array[int], rng: RandomNumberGenerator) -> Array[int]`
-  - `DeckService.deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array[Array[int]]`
+  - `DeckService.deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array`
   - Used by `MatchAuthority` (Task 5).
 
 - [ ] **Step 1: Write the failing tests**
@@ -328,7 +331,7 @@ func _assert_no_duplicate_values_across_hands(player_count: int, cards_per_playe
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `DeckService` is not a known identifier.
 
@@ -355,8 +358,8 @@ static func shuffle(deck: Array[int], rng: RandomNumberGenerator) -> Array[int]:
 		shuffled[j] = temp
 	return shuffled
 
-static func deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array[Array[int]]:
-	var hands: Array[Array[int]] = []
+static func deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array:
+	var hands: Array = []
 	var cursor := 0
 	for _player_slot in range(player_count):
 		var hand: Array[int] = []
@@ -373,7 +376,7 @@ Note: a manual Fisher-Yates shuffle is used (not `Array.shuffle()`) because the 
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — all `test_deck_service.gd` tests green, all prior tests still green.
 
@@ -410,7 +413,7 @@ Create `tests/unit/test_match_authority.gd`:
 extends GutTest
 
 func test_start_match_deals_first_round_with_five_lives() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(4, 1)
 
 	assert_eq(match_authority.lives, 5)
@@ -420,7 +423,7 @@ func test_start_match_deals_first_round_with_five_lives() -> void:
 		assert_eq(match_authority.get_hand(player_index).size(), 1)
 
 func test_round_started_signal_reports_round_and_countdown() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	watch_signals(match_authority)
 
 	match_authority.start_match(2, 1)
@@ -432,7 +435,7 @@ func test_round_started_signal_reports_round_and_countdown() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `MatchAuthority` is not a known identifier.
 
@@ -451,7 +454,7 @@ var round_index: int = 0
 var lives: int = 0
 
 var _player_count: int = 0
-var _hands: Array[Array[int]] = []
+var _hands: Array = []
 var _pile_top: int = -1
 var _rng: RandomNumberGenerator
 
@@ -484,7 +487,7 @@ func _setup_round() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — both new tests green, all prior tests still green.
 
@@ -517,7 +520,7 @@ Append to `tests/unit/test_match_authority.gd`:
 
 ```gdscript
 func test_valid_play_advances_pile_without_losing_a_life() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	var hand0 := match_authority.get_hand(0)
 	var hand1 := match_authority.get_hand(1)
@@ -530,7 +533,7 @@ func test_valid_play_advances_pile_without_losing_a_life() -> void:
 	assert_true(match_authority.get_hand(owner).is_empty())
 
 func test_invalid_play_burns_only_that_card_and_costs_one_life() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	var hand0 := match_authority.get_hand(0)
 	var hand1 := match_authority.get_hand(1)
@@ -544,7 +547,7 @@ func test_invalid_play_burns_only_that_card_and_costs_one_life() -> void:
 	assert_true(match_authority.get_hand(loser_index).is_empty())
 
 func test_request_play_rejected_when_player_does_not_own_the_card() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	var hand0_before := match_authority.get_hand(0)
 	var lives_before := match_authority.lives
@@ -557,10 +560,12 @@ func test_request_play_rejected_when_player_does_not_own_the_card() -> void:
 
 func _play_round_flawlessly(match_authority: MatchAuthority, player_count: int) -> void:
 	while match_authority.phase == MatchPhase.Value.PLAYING:
-		var hands: Array[Array[int]] = []
+		var hands: Array = []
 		for player_index in range(player_count):
 			hands.append(match_authority.get_hand(player_index))
 		var highest := CardRules.highest_remaining_card(hands)
+		if highest == -1:
+			break
 		for player_index in range(player_count):
 			if hands[player_index].has(highest):
 				match_authority.request_play(player_index, highest)
@@ -568,13 +573,13 @@ func _play_round_flawlessly(match_authority: MatchAuthority, player_count: int) 
 	match_authority.advance_after_round_result()
 
 func test_defeat_ends_the_match_immediately_when_lives_reach_zero() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	for _round in range(4):
 		_play_round_flawlessly(match_authority, 2)
 
 	assert_eq(match_authority.round_index, 5)
-	var hands: Array[Array[int]] = [match_authority.get_hand(0), match_authority.get_hand(1)]
+	var hands: Array = [match_authority.get_hand(0), match_authority.get_hand(1)]
 	var highest := CardRules.highest_remaining_card(hands)
 	var burn_targets: Array = []
 	for player_index in range(2):
@@ -592,11 +597,13 @@ func test_defeat_ends_the_match_immediately_when_lives_reach_zero() -> void:
 
 This step references `match_authority.advance_after_round_result()`, which does not exist until Task 7. That's expected — this task's own new tests (`test_valid_play_...`, `test_invalid_play_...`, `test_request_play_rejected_...`) do not call `_play_round_flawlessly` or `advance_after_round_result`, so they will pass once `request_play` is implemented. `test_defeat_ends_the_match_immediately_when_lives_reach_zero` will remain failing until Task 7 adds `advance_after_round_result` — confirm in Step 2 that the *other* three new tests fail only because `request_play` doesn't exist yet, and treat the defeat test's failure as expected-for-now.
 
+Note the `if highest == -1: break` guard inside `_play_round_flawlessly`: until Task 7 adds round-completion handling, `phase` never leaves `PLAYING` on its own, so once all cards in a round are played the loop's `while match_authority.phase == MatchPhase.Value.PLAYING` condition stays true forever with no card left to play — an infinite loop, not a clean failure. The guard breaks out once no card remains, so the defeat test still fails cleanly on the missing `advance_after_round_result` call instead of hanging. This guard is inert once Task 7 lands (the while-loop's phase check exits before `highest` is ever recomputed at `-1` in that case), so leave it in place — do not remove it in Task 7.
+
 - [ ] **Step 2: Run tests to verify the expected failures**
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `request_play` is not a known method (all four new tests fail on this).
 
@@ -619,7 +626,7 @@ func request_play(player_index: int, card_value: int) -> void:
 	if player_index < 0 or player_index >= _hands.size():
 		push_warning("request_play rejected: invalid player_index %d" % player_index)
 		return
-	var hand := _hands[player_index]
+	var hand: Array = _hands[player_index]
 	if not hand.has(card_value):
 		push_warning("request_play rejected: player %d does not hold card %d" % [player_index, card_value])
 		return
@@ -643,7 +650,7 @@ func request_play(player_index: int, card_value: int) -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: `test_valid_play_advances_pile_without_losing_a_life`, `test_invalid_play_burns_only_that_card_and_costs_one_life`, and `test_request_play_rejected_when_player_does_not_own_the_card` PASS. `test_defeat_ends_the_match_immediately_when_lives_reach_zero` still FAILS (missing `advance_after_round_result`) — that's expected, it resolves in Task 7.
 
@@ -675,7 +682,7 @@ Append to `tests/unit/test_match_authority.gd`:
 
 ```gdscript
 func test_round_completes_when_all_hands_empty_even_with_burns() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	watch_signals(match_authority)
 	match_authority.start_match(2, 1)
 	var hand0 := match_authority.get_hand(0)
@@ -692,7 +699,7 @@ func test_round_completes_when_all_hands_empty_even_with_burns() -> void:
 	assert_eq(match_authority.phase, MatchPhase.Value.ROUND_RESULT)
 
 func test_advance_after_round_result_moves_to_next_round() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	match_authority.start_match(2, 1)
 	_play_round_flawlessly(match_authority, 2)
 
@@ -702,7 +709,7 @@ func test_advance_after_round_result_moves_to_next_round() -> void:
 		assert_eq(match_authority.get_hand(player_index).size(), 2)
 
 func test_victory_fires_only_after_countdown_one_completes() -> void:
-	var match_authority := autofree(MatchAuthority.new())
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
 	watch_signals(match_authority)
 	match_authority.start_match(2, 1)
 
@@ -720,7 +727,7 @@ func test_victory_fires_only_after_countdown_one_completes() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `advance_after_round_result` is not a known method. This also makes `test_defeat_ends_the_match_immediately_when_lives_reach_zero` from Task 6 fail for the same reason; that's expected until this step's implementation lands.
 
@@ -799,7 +806,7 @@ func _resolve_round_end() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — every test in `test_match_authority.gd` (including the Task 6 defeat test) is now green, along with every earlier test file.
 
@@ -940,13 +947,14 @@ func _on_continue_pressed() -> void:
 	_match.advance_after_round_result()
 ```
 
-- [ ] **Step 3: Verify the project still parses**
+- [ ] **Step 3: Verify the new script parses**
 
-Run:
+Run (do not pipe this through another command — you need its real exit code):
 ```bash
-godot --headless --check-only --quit
+godot-4 --headless --path . --check-only -s res://game/presentation/debug/local_match_debug.gd
+echo "exit=$?"
 ```
-Expected: exits 0 with no parse errors.
+Expected: `exit=0` and no `SCRIPT ERROR`/`Parse Error` lines.
 
 - [ ] **Step 4: Manually play a full match**
 
@@ -970,5 +978,5 @@ git commit -m "feat: add local hotseat debug scene for Phase 1"
 ## Self-Review Notes
 
 - **Spec coverage:** deck/shuffle/deal (Task 4), round/countdown math (Task 3), play validation + invalid-card burning (Tasks 3, 6), lives + immediate defeat (Task 6), round completion regardless of burns / ADR-006 (Task 7), round_index↔countdown_value mapping across a full match and victory-only-after-Countdown-1 (Task 7), hand privacy via per-owner `get_hand` queries (Task 5), seeded/deterministic shuffle for tests (Task 4), no-duplicate-values-across-hands regression guard (Task 4), hotseat debug scene with configurable 2-4 players (Task 8) — all covered.
-- **Type consistency verified:** `Array[Array[int]]` used consistently for `hands` parameters across `CardRules` and `MatchAuthority`; `MatchPhase.Value` used consistently as the phase type everywhere it appears (Tasks 2, 5, 6, 7); signal parameter names/order match between emit sites and the debug scene's connected handlers (Task 8 mirrors Task 5-7 signal signatures exactly).
+- **Type consistency verified:** `Array` used consistently for `hands` parameters across `CardRules` and `MatchAuthority`; `MatchPhase.Value` used consistently as the phase type everywhere it appears (Tasks 2, 5, 6, 7); signal parameter names/order match between emit sites and the debug scene's connected handlers (Task 8 mirrors Task 5-7 signal signatures exactly).
 - **Placeholder scan:** no TODOs/TBDs; every step has runnable code and exact commands.
