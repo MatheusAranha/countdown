@@ -22,6 +22,7 @@
 - Invariant #7: Countdown 0 (victory) appears only after Countdown 1 completes.
 - Use an injected/seeded shuffle for repeatable tests without weakening runtime randomness (CLAUDE.md testing guidance).
 - Spec: `docs/superpowers/specs/2026-07-24-phase1-core-local-rules-design.md` is the source of truth for this plan; if anything here conflicts with it, the spec wins.
+- This Godot 4.7 build does not support nested typed collections (`Array[Array[int]]` is a parse error: "Nested typed collections are not supported"). Every `hands`-shaped parameter/field in this plan is typed as plain `Array` (confirmed by the human partner after the conflict surfaced during Task 3's review) — do not attempt `Array[Array[int]]` or `Array[Array]` anywhere in this codebase.
 
 ---
 
@@ -152,8 +153,8 @@ git commit -m "feat: add MatchPhase enum"
 - Produces:
   - `CardRules.cards_per_player(round_index: int) -> int`
   - `CardRules.countdown_value(round_index: int) -> int`
-  - `CardRules.highest_remaining_card(hands: Array[Array[int]]) -> int` (returns `-1` if every hand is empty)
-  - `CardRules.is_valid_play(card_value: int, hands: Array[Array[int]]) -> bool`
+  - `CardRules.highest_remaining_card(hands: Array) -> int` (returns `-1` if every hand is empty)
+  - `CardRules.is_valid_play(card_value: int, hands: Array) -> bool`
   - Used by `MatchAuthority` (Task 5/6) and `DeckService` tests (Task 4).
 
 - [ ] **Step 1: Write the failing tests**
@@ -174,23 +175,23 @@ func test_countdown_value_counts_down_from_ten() -> void:
 	assert_eq(CardRules.countdown_value(10), 1)
 
 func test_highest_remaining_card_scans_all_hands() -> void:
-	var hands: Array[Array[int]] = [[3, 7], [12, 1], [5]]
+	var hands: Array = [[3, 7], [12, 1], [5]]
 	assert_eq(CardRules.highest_remaining_card(hands), 12)
 
 func test_highest_remaining_card_with_empty_hands_returns_negative_one() -> void:
-	var hands: Array[Array[int]] = [[], []]
+	var hands: Array = [[], []]
 	assert_eq(CardRules.highest_remaining_card(hands), -1)
 
 func test_is_valid_play_true_for_highest_card() -> void:
-	var hands: Array[Array[int]] = [[3, 7], [12, 1], [5]]
+	var hands: Array = [[3, 7], [12, 1], [5]]
 	assert_true(CardRules.is_valid_play(12, hands))
 
 func test_is_valid_play_false_for_non_highest_card() -> void:
-	var hands: Array[Array[int]] = [[3, 7], [12, 1], [5]]
+	var hands: Array = [[3, 7], [12, 1], [5]]
 	assert_false(CardRules.is_valid_play(7, hands))
 
 func test_is_valid_play_true_when_multiple_hands_share_the_top_value() -> void:
-	var hands: Array[Array[int]] = [[12], [12]]
+	var hands: Array = [[12], [12]]
 	assert_true(CardRules.is_valid_play(12, hands))
 ```
 
@@ -216,7 +217,7 @@ static func cards_per_player(round_index: int) -> int:
 static func countdown_value(round_index: int) -> int:
 	return 11 - round_index
 
-static func highest_remaining_card(hands: Array[Array[int]]) -> int:
+static func highest_remaining_card(hands: Array) -> int:
 	var highest := -1
 	for hand in hands:
 		for card_value in hand:
@@ -224,7 +225,7 @@ static func highest_remaining_card(hands: Array[Array[int]]) -> int:
 				highest = card_value
 	return highest
 
-static func is_valid_play(card_value: int, hands: Array[Array[int]]) -> bool:
+static func is_valid_play(card_value: int, hands: Array) -> bool:
 	return card_value == highest_remaining_card(hands)
 ```
 
@@ -256,7 +257,7 @@ git commit -m "feat: add CardRules round math and play validation"
 - Produces:
   - `DeckService.build_full_deck() -> Array[int]` (values 1-99, ascending, no gaps/dupes)
   - `DeckService.shuffle(deck: Array[int], rng: RandomNumberGenerator) -> Array[int]`
-  - `DeckService.deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array[Array[int]]`
+  - `DeckService.deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array`
   - Used by `MatchAuthority` (Task 5).
 
 - [ ] **Step 1: Write the failing tests**
@@ -356,8 +357,8 @@ static func shuffle(deck: Array[int], rng: RandomNumberGenerator) -> Array[int]:
 		shuffled[j] = temp
 	return shuffled
 
-static func deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array[Array[int]]:
-	var hands: Array[Array[int]] = []
+static func deal(deck: Array[int], player_count: int, cards_per_player: int) -> Array:
+	var hands: Array = []
 	var cursor := 0
 	for _player_slot in range(player_count):
 		var hand: Array[int] = []
@@ -452,7 +453,7 @@ var round_index: int = 0
 var lives: int = 0
 
 var _player_count: int = 0
-var _hands: Array[Array[int]] = []
+var _hands: Array = []
 var _pile_top: int = -1
 var _rng: RandomNumberGenerator
 
@@ -558,7 +559,7 @@ func test_request_play_rejected_when_player_does_not_own_the_card() -> void:
 
 func _play_round_flawlessly(match_authority: MatchAuthority, player_count: int) -> void:
 	while match_authority.phase == MatchPhase.Value.PLAYING:
-		var hands: Array[Array[int]] = []
+		var hands: Array = []
 		for player_index in range(player_count):
 			hands.append(match_authority.get_hand(player_index))
 		var highest := CardRules.highest_remaining_card(hands)
@@ -575,7 +576,7 @@ func test_defeat_ends_the_match_immediately_when_lives_reach_zero() -> void:
 		_play_round_flawlessly(match_authority, 2)
 
 	assert_eq(match_authority.round_index, 5)
-	var hands: Array[Array[int]] = [match_authority.get_hand(0), match_authority.get_hand(1)]
+	var hands: Array = [match_authority.get_hand(0), match_authority.get_hand(1)]
 	var highest := CardRules.highest_remaining_card(hands)
 	var burn_targets: Array = []
 	for player_index in range(2):
@@ -972,5 +973,5 @@ git commit -m "feat: add local hotseat debug scene for Phase 1"
 ## Self-Review Notes
 
 - **Spec coverage:** deck/shuffle/deal (Task 4), round/countdown math (Task 3), play validation + invalid-card burning (Tasks 3, 6), lives + immediate defeat (Task 6), round completion regardless of burns / ADR-006 (Task 7), round_index↔countdown_value mapping across a full match and victory-only-after-Countdown-1 (Task 7), hand privacy via per-owner `get_hand` queries (Task 5), seeded/deterministic shuffle for tests (Task 4), no-duplicate-values-across-hands regression guard (Task 4), hotseat debug scene with configurable 2-4 players (Task 8) — all covered.
-- **Type consistency verified:** `Array[Array[int]]` used consistently for `hands` parameters across `CardRules` and `MatchAuthority`; `MatchPhase.Value` used consistently as the phase type everywhere it appears (Tasks 2, 5, 6, 7); signal parameter names/order match between emit sites and the debug scene's connected handlers (Task 8 mirrors Task 5-7 signal signatures exactly).
+- **Type consistency verified:** `Array` used consistently for `hands` parameters across `CardRules` and `MatchAuthority`; `MatchPhase.Value` used consistently as the phase type everywhere it appears (Tasks 2, 5, 6, 7); signal parameter names/order match between emit sites and the debug scene's connected handlers (Task 8 mirrors Task 5-7 signal signatures exactly).
 - **Placeholder scan:** no TODOs/TBDs; every step has runnable code and exact commands.
