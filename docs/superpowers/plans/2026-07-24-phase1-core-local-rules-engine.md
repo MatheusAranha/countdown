@@ -23,7 +23,7 @@
 - Use an injected/seeded shuffle for repeatable tests without weakening runtime randomness (CLAUDE.md testing guidance).
 - Spec: `docs/superpowers/specs/2026-07-24-phase1-core-local-rules-design.md` is the source of truth for this plan; if anything here conflicts with it, the spec wins.
 - This Godot 4.7 build does not support nested typed collections (`Array[Array[int]]` is a parse error: "Nested typed collections are not supported"). Every `hands`-shaped parameter/field in this plan is typed as plain `Array` (confirmed by the human partner after the conflict surfaced during Task 3's review) — do not attempt `Array[Array[int]]` or `Array[Array]` anywhere in this codebase.
-- This Godot 4.7 build cannot infer a `:=` variable's type from a call to a function with no declared return type (e.g. GUT's `autofree()`) — `SCRIPT ERROR: Cannot infer the type of "..." variable because the value doesn't have a set type.` Every `autofree(MatchAuthority.new())` assignment in this plan uses the explicit form `var match_authority: MatchAuthority = autofree(...)` instead of `:=` — keep using the explicit form in any new test code.
+- This Godot 4.7 build cannot infer a `:=` variable's type from a call to a function with no declared return type (e.g. GUT's `autofree()`) — `SCRIPT ERROR: Cannot infer the type of "..." variable because the value doesn't have a set type.` Every `autofree(MatchAuthority.new())` assignment in this plan uses the explicit form `var match_authority: MatchAuthority = autofree(...)` instead of `:=` — keep using the explicit form in any new test code. The same inference failure happens when indexing an untyped `Array` (e.g. `_hands[player_index]`, since `_hands` is plain `Array` per the nested-typed-collections constraint above) — use an explicit type (`var hand: Array = _hands[player_index]`) instead of `:=` in that case too. `:=` remains fine when the source has a declared type: a typed array element (`Array[int]`), or a function with a declared return type (`CardRules.highest_remaining_card()`, `get_hand()`).
 
 ---
 
@@ -564,6 +564,8 @@ func _play_round_flawlessly(match_authority: MatchAuthority, player_count: int) 
 		for player_index in range(player_count):
 			hands.append(match_authority.get_hand(player_index))
 		var highest := CardRules.highest_remaining_card(hands)
+		if highest == -1:
+			break
 		for player_index in range(player_count):
 			if hands[player_index].has(highest):
 				match_authority.request_play(player_index, highest)
@@ -595,6 +597,8 @@ func test_defeat_ends_the_match_immediately_when_lives_reach_zero() -> void:
 
 This step references `match_authority.advance_after_round_result()`, which does not exist until Task 7. That's expected — this task's own new tests (`test_valid_play_...`, `test_invalid_play_...`, `test_request_play_rejected_...`) do not call `_play_round_flawlessly` or `advance_after_round_result`, so they will pass once `request_play` is implemented. `test_defeat_ends_the_match_immediately_when_lives_reach_zero` will remain failing until Task 7 adds `advance_after_round_result` — confirm in Step 2 that the *other* three new tests fail only because `request_play` doesn't exist yet, and treat the defeat test's failure as expected-for-now.
 
+Note the `if highest == -1: break` guard inside `_play_round_flawlessly`: until Task 7 adds round-completion handling, `phase` never leaves `PLAYING` on its own, so once all cards in a round are played the loop's `while match_authority.phase == MatchPhase.Value.PLAYING` condition stays true forever with no card left to play — an infinite loop, not a clean failure. The guard breaks out once no card remains, so the defeat test still fails cleanly on the missing `advance_after_round_result` call instead of hanging. This guard is inert once Task 7 lands (the while-loop's phase check exits before `highest` is ever recomputed at `-1` in that case), so leave it in place — do not remove it in Task 7.
+
 - [ ] **Step 2: Run tests to verify the expected failures**
 
 Run:
@@ -622,7 +626,7 @@ func request_play(player_index: int, card_value: int) -> void:
 	if player_index < 0 or player_index >= _hands.size():
 		push_warning("request_play rejected: invalid player_index %d" % player_index)
 		return
-	var hand := _hands[player_index]
+	var hand: Array = _hands[player_index]
 	if not hand.has(card_value):
 		push_warning("request_play rejected: player %d does not hold card %d" % [player_index, card_value])
 		return
