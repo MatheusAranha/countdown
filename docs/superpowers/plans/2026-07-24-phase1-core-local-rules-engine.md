@@ -34,7 +34,7 @@
 
 **Interfaces:**
 - Consumes: nothing (first task).
-- Produces: a working `godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit` command that every later task's tests run through.
+- Produces: a working `godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit` command that every later task's tests run through.
 
 - [ ] **Step 1: Find the latest Godot-4-compatible GUT release tag**
 
@@ -79,9 +79,9 @@ func test_gut_is_working() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
-Expected: output reports 1 test, 1 passing, 0 failing. If the `godot` command isn't found, locate the correct binary/alias for this machine (e.g. `godot4`) and use that for every test-run step in this plan. If `gut_cmdln.gd` reports unknown flags, run `godot --headless -s addons/gut/gut_cmdln.gd -gh` to see the flags this installed GUT version actually supports, and adjust the command accordingly for the rest of this plan.
+Expected: output reports 1 test, 1 passing, 0 failing. This machine's Godot binary is `godot-4` (a snap install of Godot 4.7 mono), already used in the command above — do not substitute plain `godot`, it is not on PATH here. Every headless command in this plan should be run from the project root (or pass `--path .` explicitly) since Godot cannot auto-detect the project otherwise. If `gut_cmdln.gd` reports unknown flags, run `godot-4 --headless -s addons/gut/gut_cmdln.gd -gh` to see the flags this installed GUT version actually supports, and adjust the command accordingly for the rest of this plan.
 
 - [ ] **Step 6: Commit**
 
@@ -123,13 +123,14 @@ enum Value {
 }
 ```
 
-- [ ] **Step 2: Verify the project still parses**
+- [ ] **Step 2: Verify the new file parses**
 
-Run:
+Run (do not pipe this through another command — you need its real exit code):
 ```bash
-godot --headless --check-only --quit
+godot-4 --headless --path . --check-only -s res://game/domain/match_phase.gd
+echo "exit=$?"
 ```
-Expected: exits 0 with no parse errors printed (this loads and validates every script in the project, including the one just added).
+Expected: `exit=0` and no `SCRIPT ERROR`/`Parse Error` lines. `--check-only` only validates the single script passed via `-s`, not the whole project — target the file each step actually adds.
 
 - [ ] **Step 3: Commit**
 
@@ -197,7 +198,7 @@ func test_is_valid_play_true_when_multiple_hands_share_the_top_value() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `CardRules` is not a known identifier (the class doesn't exist yet).
 
@@ -231,7 +232,7 @@ static func is_valid_play(card_value: int, hands: Array[Array[int]]) -> bool:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — all `test_card_rules.gd` tests green, smoke test still green.
 
@@ -328,7 +329,7 @@ func _assert_no_duplicate_values_across_hands(player_count: int, cards_per_playe
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `DeckService` is not a known identifier.
 
@@ -373,7 +374,7 @@ Note: a manual Fisher-Yates shuffle is used (not `Array.shuffle()`) because the 
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — all `test_deck_service.gd` tests green, all prior tests still green.
 
@@ -432,7 +433,7 @@ func test_round_started_signal_reports_round_and_countdown() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `MatchAuthority` is not a known identifier.
 
@@ -484,7 +485,7 @@ func _setup_round() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — both new tests green, all prior tests still green.
 
@@ -596,7 +597,7 @@ This step references `match_authority.advance_after_round_result()`, which does 
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `request_play` is not a known method (all four new tests fail on this).
 
@@ -643,7 +644,7 @@ func request_play(player_index: int, card_value: int) -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: `test_valid_play_advances_pile_without_losing_a_life`, `test_invalid_play_burns_only_that_card_and_costs_one_life`, and `test_request_play_rejected_when_player_does_not_own_the_card` PASS. `test_defeat_ends_the_match_immediately_when_lives_reach_zero` still FAILS (missing `advance_after_round_result`) — that's expected, it resolves in Task 7.
 
@@ -720,7 +721,7 @@ func test_victory_fires_only_after_countdown_one_completes() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: FAIL — `advance_after_round_result` is not a known method. This also makes `test_defeat_ends_the_match_immediately_when_lives_reach_zero` from Task 6 fail for the same reason; that's expected until this step's implementation lands.
 
@@ -799,7 +800,7 @@ func _resolve_round_end() -> void:
 
 Run:
 ```bash
-godot --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
+godot-4 --headless -s addons/gut/gut_cmdln.gd -gdir=res://tests/unit -gexit
 ```
 Expected: PASS — every test in `test_match_authority.gd` (including the Task 6 defeat test) is now green, along with every earlier test file.
 
@@ -940,13 +941,14 @@ func _on_continue_pressed() -> void:
 	_match.advance_after_round_result()
 ```
 
-- [ ] **Step 3: Verify the project still parses**
+- [ ] **Step 3: Verify the new script parses**
 
-Run:
+Run (do not pipe this through another command — you need its real exit code):
 ```bash
-godot --headless --check-only --quit
+godot-4 --headless --path . --check-only -s res://game/presentation/debug/local_match_debug.gd
+echo "exit=$?"
 ```
-Expected: exits 0 with no parse errors.
+Expected: `exit=0` and no `SCRIPT ERROR`/`Parse Error` lines.
 
 - [ ] **Step 4: Manually play a full match**
 
