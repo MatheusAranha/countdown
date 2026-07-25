@@ -50,6 +50,9 @@ func request_play(player_index: int, card_value: int) -> void:
 		push_warning("request_play rejected: player %d does not hold card %d" % [player_index, card_value])
 		return
 
+	# Validate before erasing: is_valid_play checks card_value against the highest card
+	# still visible across _hands, so the submitted card must still be in hand when this runs.
+	# Erasing first would make every play look invalid whenever any other card remains anywhere.
 	var is_valid := CardRules.is_valid_play(card_value, _hands)
 	hand.erase(card_value)
 
