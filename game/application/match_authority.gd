@@ -3,6 +3,7 @@ extends Node
 
 signal round_started(round_index: int, countdown_value: int)
 signal play_resolved(player_index: int, card_value: int, was_valid: bool, lives_remaining: int)
+signal round_result(round_index: int, countdown_value: int, cards_correct: int, cards_burned: int, lives_remaining: int)
 signal match_ended(victory: bool)
 
 var phase: MatchPhase.Value = MatchPhase.Value.LOBBY
@@ -12,6 +13,8 @@ var lives: int = 0
 var _player_count: int = 0
 var _hands: Array = []
 var _pile_top: int = -1
+var _cards_correct_this_round: int = 0
+var _cards_burned_this_round: int = 0
 var _rng: RandomNumberGenerator
 
 ## Starts a new match for player_count players, dealing round 1 and moving to PLAYING.
@@ -52,14 +55,44 @@ func request_play(player_index: int, card_value: int) -> void:
 
 	if is_valid:
 		_pile_top = card_value
+		_cards_correct_this_round += 1
 	else:
 		lives -= 1
+		_cards_burned_this_round += 1
 
 	play_resolved.emit(player_index, card_value, is_valid, lives)
 
 	if not is_valid and lives <= 0:
 		phase = MatchPhase.Value.DEFEAT
 		match_ended.emit(false)
+		return
+
+	if _all_hands_empty():
+		_resolve_round_end()
+
+## Advances the match out of ROUND_RESULT: deals the next round, or declares
+## victory when round 10 has just been completed. No-op outside ROUND_RESULT.
+func advance_after_round_result() -> void:
+	if phase != MatchPhase.Value.ROUND_RESULT:
+		push_warning("advance_after_round_result rejected: not in ROUND_RESULT phase")
+		return
+	if round_index == 10:
+		phase = MatchPhase.Value.VICTORY
+		match_ended.emit(true)
+		return
+	round_index += 1
+	phase = MatchPhase.Value.ROUND_SETUP
+	_setup_round()
+
+func _all_hands_empty() -> bool:
+	for hand in _hands:
+		if not hand.is_empty():
+			return false
+	return true
+
+func _resolve_round_end() -> void:
+	phase = MatchPhase.Value.ROUND_RESULT
+	round_result.emit(round_index, CardRules.countdown_value(round_index), _cards_correct_this_round, _cards_burned_this_round, lives)
 
 func _setup_round() -> void:
 	var deck := DeckService.build_full_deck()
@@ -67,5 +100,7 @@ func _setup_round() -> void:
 	var per_player := CardRules.cards_per_player(round_index)
 	_hands = DeckService.deal(deck, _player_count, per_player)
 	_pile_top = -1
+	_cards_correct_this_round = 0
+	_cards_burned_this_round = 0
 	phase = MatchPhase.Value.PLAYING
 	round_started.emit(round_index, CardRules.countdown_value(round_index))

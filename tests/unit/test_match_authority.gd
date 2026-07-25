@@ -92,3 +92,44 @@ func test_defeat_ends_the_match_immediately_when_lives_reach_zero() -> void:
 
 	assert_eq(match_authority.lives, 0)
 	assert_eq(match_authority.phase, MatchPhase.Value.DEFEAT)
+
+func test_round_completes_when_all_hands_empty_even_with_burns() -> void:
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
+	watch_signals(match_authority)
+	match_authority.start_match(2, 1)
+	var hand0 := match_authority.get_hand(0)
+	var hand1 := match_authority.get_hand(1)
+	var highest := CardRules.highest_remaining_card([hand0, hand1])
+	var winner_index := 0 if hand0.has(highest) else 1
+	var loser_index := 1 - winner_index
+	var loser_card := match_authority.get_hand(loser_index)[0]
+
+	match_authority.request_play(loser_index, loser_card)
+	match_authority.request_play(winner_index, highest)
+
+	assert_signal_emitted(match_authority, "round_result")
+	assert_eq(match_authority.phase, MatchPhase.Value.ROUND_RESULT)
+
+func test_advance_after_round_result_moves_to_next_round() -> void:
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
+	match_authority.start_match(2, 1)
+	_play_round_flawlessly(match_authority, 2)
+
+	assert_eq(match_authority.round_index, 2)
+	assert_eq(match_authority.phase, MatchPhase.Value.PLAYING)
+	for player_index in range(2):
+		assert_eq(match_authority.get_hand(player_index).size(), 2)
+
+func test_victory_fires_only_after_countdown_one_completes() -> void:
+	var match_authority: MatchAuthority = autofree(MatchAuthority.new())
+	watch_signals(match_authority)
+	match_authority.start_match(2, 1)
+
+	for round_number in range(1, 11):
+		assert_eq(match_authority.round_index, round_number)
+		assert_eq(CardRules.countdown_value(match_authority.round_index), 11 - round_number)
+		_play_round_flawlessly(match_authority, 2)
+
+	assert_signal_emitted(match_authority, "match_ended")
+	assert_eq(match_authority.phase, MatchPhase.Value.VICTORY)
+	assert_eq(match_authority.lives, 5)
